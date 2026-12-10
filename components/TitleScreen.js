@@ -55,11 +55,12 @@ function MenuButton({ index, label, onPress, secondary = false }) {
  *
  * @param {Object} props
  * @param {Function} props.onStart - Opens a new simulation.
+ * @param {Function} [props.onResume] - Resumes the current saved simulation.
  * @param {Function} props.onOpenHistory - Opens the saved simulation archive.
  * @param {Function} props.onOpenCodex - Opens the collapse codex.
  * @returns {React.ReactElement} The illustrated title screen.
  */
-export default function TitleScreen({ onStart, onOpenHistory, onOpenCodex }) {
+export default function TitleScreen({ onStart, onResume, onOpenHistory, onOpenCodex }) {
   const { isCompactHeight: isCompact, width, height } = useResponsiveLayout();
   const useWideWebArtwork = Platform.OS === 'web' && width >= 720;
 
@@ -72,7 +73,7 @@ export default function TitleScreen({ onStart, onOpenHistory, onOpenCodex }) {
       ]}
       resizeMode={useWideWebArtwork ? 'contain' : 'cover'}
       source={HOME_BACKGROUND}
-      style={styles.background}
+      style={[styles.background, Platform.OS === 'web' && { minHeight: height }]}
     >
       <View style={[styles.imageShade, { pointerEvents: 'none' }]} />
       <View style={[styles.edgeShadeLeft, { pointerEvents: 'none' }]} />
@@ -110,16 +111,27 @@ export default function TitleScreen({ onStart, onOpenHistory, onOpenCodex }) {
               玉座は、あなたの宣言を待っている
             </Text>
             <View style={styles.menu}>
+              {onResume ? (
+                <MenuButton
+                  index="01"
+                  label="途中から再開"
+                  onPress={() => {
+                    playSoundEffect('advance');
+                    onResume();
+                  }}
+                />
+              ) : null}
               <MenuButton
-                index="01"
-                label="統治を始める"
+                index={onResume ? "02" : "01"}
+                label={onResume ? "新しく始める" : "統治を始める"}
+                secondary={Boolean(onResume)}
                 onPress={() => {
                   playSoundEffect('advance');
                   onStart();
                 }}
               />
               <MenuButton
-                index="02"
+                index={onResume ? "03" : "02"}
                 label="記録庫を開く"
                 onPress={() => {
                   playSoundEffect('advance');
@@ -128,7 +140,7 @@ export default function TitleScreen({ onStart, onOpenHistory, onOpenCodex }) {
                 secondary
               />
               <MenuButton
-                index="03"
+                index={onResume ? "04" : "03"}
                 label="図鑑を開く"
                 onPress={() => {
                   playSoundEffect('advance');
@@ -170,6 +182,7 @@ const styles = StyleSheet.create({
   content: {
     flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center',
     paddingHorizontal: 24, paddingTop: 30, paddingBottom: 18,
+    justifyContent: 'space-between',
   },
   compactContent: { paddingTop: 18, paddingBottom: 12 },
   brand: { alignItems: 'center', paddingTop: 6 },
@@ -199,13 +212,13 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4,
   },
   bottomContent: {
-    position: 'absolute', right: 24, bottom: 64, left: 24, alignItems: 'center',
+    marginTop: 'auto', marginBottom: 32, alignItems: 'center',
     paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14,
     borderTopWidth: 1, borderBottomWidth: 1,
     borderColor: 'rgba(201, 181, 149, 0.38)',
     backgroundColor: 'rgba(8, 14, 18, 0.62)',
   },
-  compactBottomContent: { bottom: 42, paddingTop: 8, paddingBottom: 10 },
+  compactBottomContent: { marginBottom: 20, paddingTop: 8, paddingBottom: 10 },
   commandHeader: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   commandRule: { width: 30, height: 1, backgroundColor: '#8c3933' },
   invitation: {
@@ -239,7 +252,6 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: { color: '#e6dac4' },
   footer: {
-    position: 'absolute', right: 0, bottom: 4, left: 0,
     color: 'rgba(209, 197, 177, 0.58)', fontSize: 7, letterSpacing: 1.8,
     textAlign: 'center', textShadowColor: 'rgba(0, 0, 0, 0.9)',
     textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3,
