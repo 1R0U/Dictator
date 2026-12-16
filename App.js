@@ -479,7 +479,7 @@ export default function App() {
       endingType,
       endingTitle: endingReport?.title ?? FALLBACK_ENDING_HEADLINE,
       figureDiagnosis: figureDiagnosis ?? null,
-    })).then(() => {
+    }), { requireDurableLocal: Boolean(runId) }).then(() => {
       session?.clear(runId);
       setSavedCheckpoint(checkpointStore.read());
     }).catch((err) => {

@@ -12,14 +12,19 @@ async function readLocalEntries() {
   return Array.isArray(parsed) ? parsed : [];
 }
 
-async function appendLocalEntry(result) {
+async function appendLocalEntry(result, requireDurableLocal) {
   const entries = await readLocalEntries();
   const entry = { ...result, savedAt: new Date().toISOString() };
   entries.push(entry);
   while (entries.length > MAX_ENTRIES) {
     entries.shift();
   }
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  const serialized = JSON.stringify(entries);
+  if (requireDurableLocal) {
+    await AsyncStorage.setDurableItem(STORAGE_KEY, serialized);
+  } else {
+    await AsyncStorage.setItem(STORAGE_KEY, serialized);
+  }
   return entry;
 }
 
@@ -53,14 +58,14 @@ async function saveToSupabase(entry, user) {
 
 let saveQueue = Promise.resolve();
 
-export function saveResult(result) {
+export function saveResult(result, { requireDurableLocal = false } = {}) {
   // Bind verification to the captured session before waiting for earlier saves.
   const historyUser = getHistoryUser();
   // Observe early failures while queued; the original promise still rejects below.
   historyUser.catch(() => {});
   const run = saveQueue.then(async () => {
     const user = await historyUser;
-    if (!user) return appendLocalEntry(result);
+    if (!user) return appendLocalEntry(result, requireDurableLocal);
     const entry = { ...result, savedAt: new Date().toISOString() };
     await saveToSupabase(entry, user);
     return entry;
