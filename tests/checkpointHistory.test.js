@@ -45,3 +45,41 @@ test('結果がメモリにしか保存できない場合は、途中保存の�
   assert.equal(results.length, 1);
   assert.equal(results[0].declarationSummary, '図書館を作る');
 });
+
+
+test('別タブから同じ完了結果を再送しても増えず、既存の記録を維持する', async () => {
+  const key = '@dictator/history';
+  const entries = new Map([[key, JSON.stringify([{ declarationSummary: '以前のプレイ' }])]]);
+  let canWrite = true;
+  const storage = {
+    getItem: (name) => entries.get(name) ?? null,
+    setItem(name, value) {
+      if (!canWrite) throw new Error('quota exceeded');
+      entries.set(name, value);
+    },
+  };
+  const open = () => {
+    const shim = load('../shims/async-storage.ts', { window: { localStorage: storage } });
+    return load('../data/history.js', {
+      require(id) {
+        if (id === '@react-native-async-storage/async-storage') return shim;
+        if (id === '../lib/supabase') return { supabase: null };
+        throw new Error(id);
+      },
+    });
+  };
+  const first = open();
+  const second = open();
+  const opts = { requireDurableLocal: true, runId: 'same-play' };
+  await first.saveResult({ declarationSummary: '最初の結果' }, opts);
+  canWrite = false;
+  const same = await second.saveResult({ declarationSummary: '再送された別の文章' }, opts);
+  assert.equal(same.declarationSummary, '最初の結果');
+  assert.equal(JSON.parse(entries.get(key)).length, 2);
+
+  canWrite = true;
+  await second.saveResult({ declarationSummary: '新しいプレイ' }, { ...opts, runId: 'new-play' });
+  const history = await first.loadResults();
+  assert.equal(history.length, 3);
+  assert.equal(history[0].declarationSummary, '新しいプレイ');
+});

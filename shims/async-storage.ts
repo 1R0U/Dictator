@@ -16,12 +16,25 @@ const AsyncStorage = {
     try { target?.setItem(key, value); } catch { /* use memory fallback */ }
     memory.set(key, value);
   },
-  async setDurableItem(key: string, value: string) {
-    // A checkpoint must not be discarded if history only reached memory.
+  async getDurableItem(key: string) {
     const target = storage();
     if (!target) throw new Error('Durable browser storage is unavailable');
-    target.setItem(key, value);
-    memory.set(key, value);
+    return target.getItem(key);
+  },
+  async updateDurableItem<T>(key: string, update: (current: string | null) => { value?: string, result: T }): Promise<T> {
+    const write = () => {
+      const target = storage();
+      if (!target) throw new Error('Durable browser storage is unavailable');
+      const { value, result } = update(target.getItem(key));
+      if (value !== undefined) {
+        target.setItem(key, value);
+        memory.set(key, value);
+      }
+      return result;
+    };
+    // Serialize archive updates across tabs on browsers that support Web Locks.
+    const locks = typeof window !== 'undefined' ? window.navigator?.locks : undefined;
+    return locks ? locks.request(key, write) : write();
   },
   async removeItem(key: string) {
     try { storage()?.removeItem(key); } catch { /* memory is still cleared */ }

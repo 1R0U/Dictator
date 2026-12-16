@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -214,7 +214,8 @@ export default function App() {
   const checkupPendingRef = useRef(false);
   const openingRequestRef = useRef(null);
   const milestonePositionRef = useRef(0);
-  const savedEndingRef = useRef(false);
+  const endingSaveRef = useRef(null);
+  const [endingSaveStatus, setEndingSaveStatus] = useState('idle');
   const [stage, setStage] = useState(STAGES.TITLE);
   const [generationInput, setGenerationInput] = useState(null);
   const [desireAxes, setDesireAxes] = useState(null);
@@ -255,7 +256,8 @@ export default function App() {
       return;
     }
     checkpointSession.current = session;
-    savedEndingRef.current = false;
+    endingSaveRef.current = null;
+    setEndingSaveStatus('idle');
     setRunId(saved.runId);
     setGenerationInput(saved.generationInput);
     setDesireAxes(saved.desireAxes);
@@ -291,7 +293,8 @@ export default function App() {
       setEndingNewsScenes([]);
       setHasEndingPreparationStarted(false);
       endingPreparationRef.current = false;
-      savedEndingRef.current = false;
+      endingSaveRef.current = null;
+      setEndingSaveStatus('idle');
       setRunId(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
       setDesireAxes(applyMapping(createInitialMeter(), result, 0));
       setStage(STAGES.DAY_GENERATION);
@@ -476,10 +479,14 @@ export default function App() {
     }
   }, [hasEndingPreparationStarted, milestoneIndex, milestoneReports, stage]);
 
-  /** エンディング二段演出の完了を受けて、結果を履歴へ保存する。 */
-  const handleEndingRevealComplete = () => {
-    if (savedEndingRef.current) return;
-    savedEndingRef.current = true;
+  /** 結末が表示されたら、演出を開くかどうかにかかわらず結果を記録する。 */
+  const saveEndingResult = useCallback((retry = false) => {
+    if (!runId) return;
+    const prior = endingSaveRef.current;
+    if (prior?.runId === runId && (!retry || prior.status !== 'failed')) return;
+    const attempt = { runId, status: 'saving' };
+    endingSaveRef.current = attempt;
+    setEndingSaveStatus('saving');
     const session = checkpointSession.current;
     saveResult(createHistoryResult({
       declarationSummary: generationInput?.declaration ?? '',
@@ -489,14 +496,26 @@ export default function App() {
       endingType,
       endingTitle: endingReport?.title ?? FALLBACK_ENDING_HEADLINE,
       figureDiagnosis: figureDiagnosis ?? null,
-    }), { requireDurableLocal: Boolean(runId) }).then(() => {
+    }), { requireDurableLocal: true, runId }).then(() => {
       session?.clear(runId);
+      if (endingSaveRef.current !== attempt) return;
+      attempt.status = 'saved';
+      setEndingSaveStatus('saved');
       setSavedCheckpoint(checkpointStore.read());
     }).catch((err) => {
-      savedEndingRef.current = false;
-      console.warn('handleEndingRevealComplete: failed to save result', err.message);
+      if (endingSaveRef.current !== attempt) return;
+      attempt.status = 'failed';
+      setEndingSaveStatus('failed');
+      console.warn('saveEndingResult: failed to save result', err.message);
     });
+  }, [additionalDeclarations, desireAxes, endingMeter, endingReport, endingType, figureDiagnosis, generationInput, runId]);
 
+  useEffect(() => {
+    if (stage === STAGES.ENDING) saveEndingResult();
+  }, [saveEndingResult, stage]);
+
+  /** 図鑑への登録はこれまで通り、開示演出が終わったときに行う。 */
+  const handleEndingRevealComplete = () => {
     if (endingType?.startsWith('collapse')) {
       unlockCodexEntry('collapse', endingType).catch((err) => {
         console.warn('handleEndingRevealComplete: failed to unlock collapse codex entry', err.message);
@@ -506,6 +525,9 @@ export default function App() {
 
   /** エンディング表示後にプレイ状態を初期化してホームへ戻る。 */
   const handleReturnHome = () => {
+    if (endingSaveRef.current?.status === 'saving') return;
+    endingSaveRef.current = null;
+    setEndingSaveStatus('idle');
     milestonePositionRef.current = null;
     setRunId(null);
     setEndingMeter(null);
@@ -623,13 +645,28 @@ export default function App() {
       );
       break;
     }
-    case STAGES.ENDING:
+    case STAGES.ENDING: {
+      const returnDisabled = endingSaveStatus === 'idle' || endingSaveStatus === 'saving';
       screen = (
         <DestinationPlaceholder
           eyebrow="FINAL REPORT"
           scrollViewRef={endingScrollRef}
           title="世界の結末"
         >
+          <View style={styles.checkpointNotice}>
+            <Text accessibilityLiveRegion="polite" style={styles.checkpointText}>
+              {endingSaveStatus === 'saved'
+                ? '記録庫に保存しました。'
+                : endingSaveStatus === 'failed'
+                  ? '記録庫に保存できませんでした。画面を閉じる前に再試行してください。'
+                  : '記録庫に保存中…'}
+            </Text>
+            {endingSaveStatus === 'failed' ? (
+              <Pressable accessibilityRole="button" onPress={() => saveEndingResult(true)} style={styles.checkpointRetry}>
+                <Text style={styles.checkpointText}>結果の保存を再試行</Text>
+              </Pressable>
+            ) : null}
+          </View>
           <EndingReveal
             body={endingReport?.body ?? FALLBACK_ENDING_BODY}
             enableCollapseIntro
@@ -639,11 +676,13 @@ export default function App() {
             headline={endingReport?.title ?? FALLBACK_ENDING_HEADLINE}
             onRevealComplete={handleEndingRevealComplete}
             onReturnHome={handleReturnHome}
+            returnDisabled={returnDisabled}
             scrollViewRef={endingScrollRef}
           />
         </DestinationPlaceholder>
       );
       break;
+    }
     case STAGES.ENDING_NEWS:
       screen = (
         <EndingNews

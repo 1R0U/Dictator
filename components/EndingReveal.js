@@ -105,6 +105,7 @@ export default function EndingReveal({
   onRevealComplete,
   onReturnHome,
   returnLabel = 'ホームへ戻る',
+  returnDisabled = false,
   scrollViewRef,
   enableCollapseIntro = false,
 }) {
@@ -318,6 +319,8 @@ export default function EndingReveal({
       {onReturnHome ? (
         <PressableScale
           accessibilityRole="button"
+          accessibilityState={{ disabled: returnDisabled }}
+          disabled={returnDisabled}
           glowColor="#b9985a"
           onPress={() => {
             playSoundEffect('returnHome');
@@ -325,6 +328,7 @@ export default function EndingReveal({
           }}
           style={({ pressed }) => [
             styles.homeButton,
+            returnDisabled && { opacity: 0.55 },
             collapseVisual && styles.homeButtonAfterReplay,
             pressed && styles.pressed,
           ]}
