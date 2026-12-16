@@ -1,5 +1,5 @@
 // 時系列ニュース生成：節目ごとに表（ニュース）と裏（側近メモ）を生成する。
-// Claude API（Haiku）に直接fetch。各節目で計5回呼ばれる。
+// 外部AIが使える場合は各節目でニュース・側近メモ・状態変化をまとめて生成する。
 
 import { FEW_SHOT_DECLARATION, FEW_SHOT_BEATS, TONE_PROMPTS } from '../data/prompts';
 import { ENDING_CATALOG } from '../data/endingCatalog';
@@ -54,9 +54,10 @@ function buildSystemPrompt(tone, collapseRoute) {
     '【トーン指定：' + tonePrompt.label + '】\n' +
     tonePrompt.instruction + '\n' +
     '\n' +
+    '文字数は本文の目安です。引き延ばさず、状態変化・滅亡信号のJSONは省略しないでください。\n' +
     '出力は必ず以下の形式にしてください：\n' +
     '### HEADLINE\n（このニュースだけの見出し。15〜25文字程度で本文の要点を一言で。他の時点と使い回せる汎用的な文言は禁止）\n' +
-    '### NEWS\n（ニュース本文）\n### MEMO\n（側近メモ）\n' +
+    '### NEWS\n（ニュース本文。100〜160字を目安に、何が起き、誰にどう影響したかを報道する）\n### MEMO\n（側近メモ。60〜100字を目安に、ニュースにない本音・代償・裏事情を1つ示す。ニュースを言い換えない）\n' +
     '### STATE_DELTA\n{"population":0,"treasury":0,"infrastructure":0,"publicOrder":0,"governance":0,"approval":0}\n' +
     '### COLLAPSE_SIGNALS\n{"defeatOccupation":false,"nuclearWar":false,"forbiddenFruit":false,"environmentalCollapse":false,"pandemicExtinction":false,"religiousStateRunaway":false,"aiTakeover":false}\n' +
     '\n' +
@@ -66,10 +67,7 @@ function buildSystemPrompt(tone, collapseRoute) {
     '回答：\n' +
     '### HEADLINE\n' + example.headline + '\n' +
     '### NEWS\n' + example.text + '\n' +
-    '### MEMO\n' +
-    '側近メモ：法務局が「究極」を辞書通りに取った。' +
-    '現場は混乱しているが、誰も独裁者に逆らえない。' +
-    'じゃんけん法だけで問い合わせが10万件。\n' +
+    '### MEMO\n' + example.memo + '\n' +
     '### STATE_DELTA\n{"population":0,"treasury":-4,"infrastructure":-2,"publicOrder":-3,"governance":-5,"approval":-2}\n' +
     '### COLLAPSE_SIGNALS\n{"defeatOccupation":false,"nuclearWar":false,"forbiddenFruit":false,"environmentalCollapse":false,"pandemicExtinction":false,"religiousStateRunaway":false,"aiTakeover":false}'
   );
