@@ -324,6 +324,7 @@ export function MilestoneNavigation({
   onNext,
   nextLabel,
   nextDisabled = false,
+  previousDisabled = false,
   isFinal = false,
 }) {
   return (
@@ -333,11 +334,14 @@ export function MilestoneNavigation({
           {onPrevious ? (
             <PressableScale
               accessibilityRole="button"
+              accessibilityState={{ disabled: previousDisabled }}
+              disabled={previousDisabled}
               glowColor="#8e8982"
               onPress={onPrevious}
               style={({ pressed }) => [
                 styles.navigationButton,
                 styles.previousButton,
+                previousDisabled && styles.disabledNavigationButton,
                 pressed && styles.pressed,
               ]}
             >

@@ -28,9 +28,9 @@ import { saveResult } from './data/history';
 import { MILESTONES } from './data/milestones';
 import {
   completeCheckup,
-  createAdditionalDeclaration,
   getPreviousDeclarationTexts,
   getVisibleAdditionalDeclarations,
+  prepareCheckupDeclaration,
   shouldShowCheckup,
 } from './game/checkup';
 import { createGenerationInput } from './game/declaration';
@@ -141,6 +141,7 @@ function DayGenerationScreen({
               isFinal={!nextMilestone && !isCollapsePending}
               nextLabel={nextLabel}
               nextDisabled={isNextDisabled}
+              previousDisabled={isNextDisabled}
               onNext={onNextAction}
               onPrevious={previousMilestone ? onPrevious : undefined}
               previousLabel={previousMilestone ? `${previousMilestone.label}へ戻る` : undefined}
@@ -211,6 +212,8 @@ export default function App() {
   const [runId, setRunId] = useState(null);
   const [endingMeter, setEndingMeter] = useState(null);
   const checkupPendingRef = useRef(false);
+  const openingRequestRef = useRef(null);
+  const milestonePositionRef = useRef(0);
   const savedEndingRef = useRef(false);
   const [stage, setStage] = useState(STAGES.TITLE);
   const [generationInput, setGenerationInput] = useState(null);
@@ -256,6 +259,7 @@ export default function App() {
     setRunId(saved.runId);
     setGenerationInput(saved.generationInput);
     setDesireAxes(saved.desireAxes);
+    milestonePositionRef.current = saved.milestoneIndex;
     setMilestoneIndex(saved.milestoneIndex);
     setHandledCheckups(saved.handledCheckups);
     setAdditionalDeclarations(saved.additionalDeclarations);
@@ -263,36 +267,37 @@ export default function App() {
     setStage(STAGES.DAY_GENERATION);
   };
 
-  /**
-   * 冒頭宣言を送信する。
-   *
-   * @param {string} declaration プレイヤーが入力した宣言文。
-   * @param {string} tone 選択されたトーンID。
-   * @returns {Promise<void>}
-   * mapDesireは通信失敗時もフォールバック配点を返すため、
-   * 送信は常に初日生成画面への遷移で完了する。
-   */
+  /** 開いているフォームの送信だけを確定する。無効な宣言ではプレイを初期化しない。 */
   const handleDeclarationSubmit = async (declaration, tone) => {
-    const nextGenerationInput = createGenerationInput(declaration, tone);
-    setGenerationInput(nextGenerationInput);
-    setMilestoneIndex(0);
-    setHandledCheckups([]);
-    setAdditionalDeclarations([]);
-    setMilestoneReports({});
-    setLoadingMilestoneKey(null);
-    setEndingNewsScenes([]);
-    setHasEndingPreparationStarted(false);
-    endingPreparationRef.current = false;
+    if (openingRequestRef.current) return;
+    const request = Symbol('opening declaration');
+    openingRequestRef.current = request;
+    try {
+      const nextGenerationInput = createGenerationInput(declaration, tone);
+      const result = await mapDesire(nextGenerationInput.declaration);
+      if (openingRequestRef.current !== request) return;
+      if (result.valid === false) {
+        alert("宣言の内容を理解できませんでした。国家の法律や政策として意味のある宣言を入力してください。");
+        return;
+      }
 
-    const result = await mapDesire(nextGenerationInput.declaration);
-    if (result.valid === false) {
-      alert("宣言の内容を理解できませんでした。国家の法律や政策として意味のある宣言を入力してください。");
-      return;
+      milestonePositionRef.current = 0;
+      setGenerationInput(nextGenerationInput);
+      setMilestoneIndex(0);
+      setHandledCheckups([]);
+      setAdditionalDeclarations([]);
+      setMilestoneReports({});
+      setLoadingMilestoneKey(null);
+      setEndingNewsScenes([]);
+      setHasEndingPreparationStarted(false);
+      endingPreparationRef.current = false;
+      savedEndingRef.current = false;
+      setRunId(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
+      setDesireAxes(applyMapping(createInitialMeter(), result, 0));
+      setStage(STAGES.DAY_GENERATION);
+    } finally {
+      if (openingRequestRef.current === request) openingRequestRef.current = null;
     }
-    savedEndingRef.current = false;
-    setRunId(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
-    setDesireAxes(applyMapping(createInitialMeter(), result, 0));
-    setStage(STAGES.DAY_GENERATION);
   };
 
   /** 現在までの宣言を踏まえたNEWS/MEMOを生成して節目に保存する。 */
@@ -377,15 +382,20 @@ export default function App() {
 
   /** 検診とレポートを一緒に確定する。途中で閉じた場合は検診の前から再開する。 */
   const handleCheckup = async (declaration) => {
-    if (checkupPendingRef.current) return;
+    if (checkupPendingRef.current || milestonePositionRef.current !== milestoneIndex) return;
     checkupPendingRef.current = true;
     const milestoneKey = MILESTONES[milestoneIndex].key;
     try {
-      const nextDeclarations = declaration
-        ? [...additionalDeclarations, createAdditionalDeclaration(milestoneKey, declaration)]
+      const prepared = declaration === undefined
+        ? null
+        : await prepareCheckupDeclaration(milestoneKey, declaration, mapDesire);
+      // Only explicit invalidity from the existing mapper rejects a checkup.
+      if (declaration !== undefined && !prepared) return false;
+      const nextDeclarations = prepared
+        ? [...additionalDeclarations, prepared.declaration]
         : additionalDeclarations;
-      const nextDesireAxes = declaration
-        ? applyMapping(desireAxes, await mapDesire(declaration), Math.min(nextDeclarations.length, 3))
+      const nextDesireAxes = prepared
+        ? applyMapping(desireAxes, prepared.mapping, Math.min(nextDeclarations.length, 3))
         : moveDesireAxesTowardNeutral(desireAxes);
       await generateCurrentMilestoneReport(nextDeclarations, nextDesireAxes, () => {
         setDesireAxes(nextDesireAxes);
@@ -496,6 +506,7 @@ export default function App() {
 
   /** エンディング表示後にプレイ状態を初期化してホームへ戻る。 */
   const handleReturnHome = () => {
+    milestonePositionRef.current = null;
     setRunId(null);
     setEndingMeter(null);
     setGenerationInput(null);
@@ -521,7 +532,10 @@ export default function App() {
     case STAGES.DECLARATION:
       screen = (
         <DeclarationForm
-          onBack={() => setStage(STAGES.TITLE)}
+          onBack={() => {
+            openingRequestRef.current = null;
+            setStage(STAGES.TITLE);
+          }}
           onSubmit={handleDeclarationSubmit}
         />
       );
@@ -558,6 +572,20 @@ export default function App() {
       const isFinalMilestone = !nextMilestone;
       const isPreparingEnding = isFinalMilestone
         && (!hasEndingPreparationStarted || isEndingLoading);
+      const isReportLoading = isMilestoneReportPending({
+        isLoading: loadingMilestoneKey === milestone.key,
+        showCheckup,
+        report: milestoneReports[milestone.key],
+      });
+      const canNavigate = () => !showCheckup && !isReportLoading && !isPreparingEnding && !isEndingLoading
+        && !checkupPendingRef.current && !generatingMilestonesRef.current.has(milestone.key)
+        && milestonePositionRef.current === milestoneIndex;
+      const moveMilestone = (index) => {
+        if (!canNavigate() || !MILESTONES[index]) return;
+        // Update synchronously so a second click on the old screen cannot skip a milestone.
+        milestonePositionRef.current = index;
+        setMilestoneIndex(index);
+      };
 
       screen = (
         <DayGenerationScreen
@@ -565,15 +593,16 @@ export default function App() {
           milestone={milestone}
           previousMilestone={MILESTONES[milestoneIndex - 1]}
           nextMilestone={nextMilestone}
-          onPrevious={() => (
-            setMilestoneIndex((current) => Math.max(current - 1, 0))
-          )}
+          onPrevious={() => moveMilestone(milestoneIndex - 1)}
           onNext={() => {
+            if (!canNavigate()) return;
             playSoundEffect('advance');
-            setMilestoneIndex((current) => Math.min(current + 1, MILESTONES.length - 1));
+            moveMilestone(milestoneIndex + 1);
           }}
           onFinish={() => {
-            if (isFinalMilestone && hasEndingPreparationStarted && !isEndingLoading) {
+            if (!canNavigate()) return;
+            milestonePositionRef.current = null;
+            if (isFinalMilestone && hasEndingPreparationStarted) {
               setStage(endingNewsScenes.length ? STAGES.ENDING_NEWS : STAGES.ENDING);
               return;
             }
@@ -589,11 +618,7 @@ export default function App() {
           checkpointStatus={checkpointStatus}
           onRetryCheckpoint={() => setCheckpointAttempt((count) => count + 1)}
           report={milestoneReports[milestone.key]}
-          isReportLoading={isMilestoneReportPending({
-            isLoading: loadingMilestoneKey === milestone.key,
-            showCheckup,
-            report: milestoneReports[milestone.key],
-          })}
+          isReportLoading={isReportLoading}
         />
       );
       break;

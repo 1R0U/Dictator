@@ -8,6 +8,7 @@ const {
   createAdditionalDeclaration,
   getPreviousDeclarationTexts,
   getVisibleAdditionalDeclarations,
+  prepareCheckupDeclaration,
   selectRandomIndex,
   shouldShowCheckup,
 } = require('../game/checkup');
@@ -98,4 +99,27 @@ test('側近画像を乱数に応じて選択肢の範囲内から選ぶ', () =>
 test('側近画像の選択肢や乱数が不正な場合は拒否する', () => {
   assert.throws(() => selectRandomIndex(0, 0.5), RangeError);
   assert.throws(() => selectRandomIndex(2, 1), RangeError);
+});
+
+
+test('モックAIが無効を返した追加宣言は、確定候補を作らず再提出できる', async () => {
+  const inputs = [];
+  const mapDesire = async (input) => {
+    inputs.push(input);
+    return { valid: inputs.length > 1, innovation: 25 };
+  };
+  assert.equal(await prepareCheckupDeclaration('halfYear', '  こんにちは  ', mapDesire), null);
+  const accepted = await prepareCheckupDeclaration('halfYear', '  図書館を増やす  ', mapDesire);
+  assert.deepEqual(inputs, ['こんにちは', '図書館を増やす']);
+  assert.deepEqual(accepted, {
+    declaration: { milestoneKey: 'halfYear', declaration: '図書館を増やす' },
+    mapping: { valid: true, innovation: 25 },
+  });
+});
+
+test('追加宣言の一時エラーは無効判定に混ぜず、そのまま呼び出し元に返す', async () => {
+  await assert.rejects(
+    prepareCheckupDeclaration('halfYear', '図書館を増やす', async () => { throw new Error('offline'); }),
+    /offline/,
+  );
 });
