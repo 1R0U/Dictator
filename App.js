@@ -1,7 +1,8 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -33,6 +34,7 @@ import {
   shouldShowCheckup,
 } from './game/checkup';
 import { createGenerationInput } from './game/declaration';
+import { createCheckpointStore } from './game/checkpoint';
 import { applyMapping, createInitialMeter } from './game/meter';
 import { matchFigure } from './game/figureMatch';
 import {
@@ -49,6 +51,11 @@ import { playSoundEffect } from './utils/sound';
 import {
   createEndingNewsScenes,
 } from './game/endingNews';
+
+const checkpointStore = createCheckpointStore(
+  () => typeof window === 'undefined' ? null : window.localStorage,
+  MILESTONES,
+);
 
 // desireAxesが未設定（通常発生しない）な場合のみ使うフォールバック値。
 const FALLBACK_FINAL_METER = Object.freeze({
@@ -105,6 +112,8 @@ function DayGenerationScreen({
   onSubmitAdditionalDeclaration,
   report,
   isReportLoading,
+  checkpointStatus,
+  onRetryCheckpoint,
 }) {
   const nextLabel = isPreparingEnding
     ? '\u30cb\u30e5\u30fc\u30b9\u3092\u6e96\u5099\u4e2d\u2026'
@@ -153,6 +162,20 @@ function DayGenerationScreen({
           </Text>
         ))}
       </View>
+      {checkpointStatus === 'unavailable' || checkpointStatus === 'changed' ? (
+        <View style={styles.checkpointNotice}>
+          <Text accessibilityRole="alert" style={styles.checkpointText}>
+            {checkpointStatus === 'changed'
+              ? '別のタブなどでセーブが更新されました。このタブの進行は自動保存されません。'
+              : 'このブラウザに進行を保存できませんでした。再試行が成功するまでは、このタブを閉じないでください。'}
+          </Text>
+          {checkpointStatus === 'unavailable' ? (
+            <Pressable accessibilityRole="button" onPress={onRetryCheckpoint} style={styles.checkpointRetry}>
+              <Text style={styles.checkpointText}>途中保存を再試行</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {showCheckup ? (
         <CheckupEvent
           key={milestone.key}
@@ -181,6 +204,14 @@ function DayGenerationScreen({
  * アプリ全体の画面遷移と、生成処理へ渡す宣言入力を管理する。
  */
 export default function App() {
+  const [savedCheckpoint, setSavedCheckpoint] = useState(null);
+  const [checkpointStatus, setCheckpointStatus] = useState(null);
+  const [checkpointAttempt, setCheckpointAttempt] = useState(0);
+  const checkpointSession = useRef(null);
+  const [runId, setRunId] = useState(null);
+  const [endingMeter, setEndingMeter] = useState(null);
+  const checkupPendingRef = useRef(false);
+  const savedEndingRef = useRef(false);
   const [stage, setStage] = useState(STAGES.TITLE);
   const [generationInput, setGenerationInput] = useState(null);
   const [desireAxes, setDesireAxes] = useState(null);
@@ -199,6 +230,38 @@ export default function App() {
   const generatingMilestonesRef = useRef(new Set());
   const endingPreparationRef = useRef(false);
   const endingScrollRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (stage === STAGES.TITLE) setSavedCheckpoint(checkpointStore.read());
+  }, [stage]);
+
+  useLayoutEffect(() => {
+    if (stage !== STAGES.DAY_GENERATION || !runId) return;
+    setCheckpointStatus(checkpointSession.current?.write({
+      runId, generationInput, desireAxes, milestoneIndex, handledCheckups,
+      additionalDeclarations, milestoneReports,
+    }) ?? 'unavailable');
+  }, [runId, stage, generationInput, desireAxes, milestoneIndex, handledCheckups,
+    additionalDeclarations, milestoneReports, checkpointAttempt]);
+
+  const handleResume = () => {
+    const session = checkpointStore.open();
+    const saved = session.snapshot;
+    if (!saved) {
+      setSavedCheckpoint(null);
+      return;
+    }
+    checkpointSession.current = session;
+    savedEndingRef.current = false;
+    setRunId(saved.runId);
+    setGenerationInput(saved.generationInput);
+    setDesireAxes(saved.desireAxes);
+    setMilestoneIndex(saved.milestoneIndex);
+    setHandledCheckups(saved.handledCheckups);
+    setAdditionalDeclarations(saved.additionalDeclarations);
+    setMilestoneReports(saved.milestoneReports);
+    setStage(STAGES.DAY_GENERATION);
+  };
 
   /**
    * 冒頭宣言を送信する。
@@ -226,12 +289,14 @@ export default function App() {
       alert("宣言の内容を理解できませんでした。国家の法律や政策として意味のある宣言を入力してください。");
       return;
     }
+    savedEndingRef.current = false;
+    setRunId(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
     setDesireAxes(applyMapping(createInitialMeter(), result, 0));
     setStage(STAGES.DAY_GENERATION);
   };
 
   /** 現在までの宣言を踏まえたNEWS/MEMOを生成して節目に保存する。 */
-  const generateCurrentMilestoneReport = async (declarations, meter = desireAxes) => {
+  const generateCurrentMilestoneReport = async (declarations, meter = desireAxes, onCommit) => {
     const milestone = MILESTONES[milestoneIndex];
     if (generatingMilestonesRef.current.has(milestone.key)) return;
 
@@ -278,6 +343,7 @@ export default function App() {
           desireAxesSnapshot: { ...meter },
         },
       }));
+      onCommit?.();
     } finally {
       generatingMilestonesRef.current.delete(milestone.key);
       setLoadingMilestoneKey((current) => (current === milestone.key ? null : current));
@@ -309,44 +375,25 @@ export default function App() {
     stage,
   ]);
 
-  /** 追加宣言せず、これまでの宣言を踏まえた物語へ進む。 */
-  const handleSkipCheckup = async () => {
-    const nextDesireAxes = moveDesireAxesTowardNeutral(desireAxes);
-    completeCurrentCheckup();
-    setDesireAxes(nextDesireAxes);
-    try {
-      await generateCurrentMilestoneReport(additionalDeclarations, nextDesireAxes);
-    } catch (err) {
-      console.warn('handleSkipCheckup: failed to generate report', err.message);
-    }
-  };
-
-  /** 現在の節目の検診を処理済みにする。 */
-  const completeCurrentCheckup = () => {
+  /** 検診とレポートを一緒に確定する。途中で閉じた場合は検診の前から再開する。 */
+  const handleCheckup = async (declaration) => {
+    if (checkupPendingRef.current) return;
+    checkupPendingRef.current = true;
     const milestoneKey = MILESTONES[milestoneIndex].key;
-    setHandledCheckups((current) => completeCheckup(current, milestoneKey));
-  };
-
-  /** 追加宣言をメーターへ反映し、現在の節目の検診を完了する。 */
-  const handleAdditionalDeclaration = async (declaration) => {
-    const milestoneKey = MILESTONES[milestoneIndex].key;
-    const nextDeclaration = createAdditionalDeclaration(milestoneKey, declaration);
-    const nextDeclarations = [...additionalDeclarations, nextDeclaration];
-
-    setAdditionalDeclarations(nextDeclarations);
-    completeCurrentCheckup();
-    setLoadingMilestoneKey(milestoneKey);
-
     try {
-      const mapping = await mapDesire(nextDeclaration.declaration);
-      const progressionIndex = Math.min(nextDeclarations.length, 3);
-      const nextDesireAxes = applyMapping(desireAxes, mapping, progressionIndex);
-
-      await generateCurrentMilestoneReport(nextDeclarations, nextDesireAxes);
-      setDesireAxes(nextDesireAxes);
-    } catch (err) {
-      console.warn('handleAdditionalDeclaration: failed to generate report', err.message);
-      setLoadingMilestoneKey((current) => (current === milestoneKey ? null : current));
+      const nextDeclarations = declaration
+        ? [...additionalDeclarations, createAdditionalDeclaration(milestoneKey, declaration)]
+        : additionalDeclarations;
+      const nextDesireAxes = declaration
+        ? applyMapping(desireAxes, await mapDesire(declaration), Math.min(nextDeclarations.length, 3))
+        : moveDesireAxesTowardNeutral(desireAxes);
+      await generateCurrentMilestoneReport(nextDeclarations, nextDesireAxes, () => {
+        setDesireAxes(nextDesireAxes);
+        setAdditionalDeclarations(nextDeclarations);
+        setHandledCheckups((current) => completeCheckup(current, milestoneKey));
+      });
+    } finally {
+      checkupPendingRef.current = false;
     }
   };
 
@@ -370,8 +417,8 @@ export default function App() {
       let meter = desireAxes ?? FALLBACK_FINAL_METER;
       if (desireAxes && isCollapseEnding) {
         meter = extrapolateMissedDeclarations(desireAxes, handledCheckups.length);
-        if (meter !== desireAxes) setDesireAxes(meter);
       }
+      setEndingMeter(meter);
       const match = matchFigure(meter);
 
       const [ending, diagnosis] = await Promise.all([
@@ -421,15 +468,22 @@ export default function App() {
 
   /** エンディング二段演出の完了を受けて、結果を履歴へ保存する。 */
   const handleEndingRevealComplete = () => {
+    if (savedEndingRef.current) return;
+    savedEndingRef.current = true;
+    const session = checkpointSession.current;
     saveResult(createHistoryResult({
       declarationSummary: generationInput?.declaration ?? '',
       additionalDeclarations,
-      desireAxes: desireAxes ?? FALLBACK_FINAL_METER,
+      desireAxes: endingMeter ?? desireAxes ?? FALLBACK_FINAL_METER,
       endingBody: endingReport?.body ?? FALLBACK_ENDING_BODY,
       endingType,
       endingTitle: endingReport?.title ?? FALLBACK_ENDING_HEADLINE,
       figureDiagnosis: figureDiagnosis ?? null,
-    })).catch((err) => {
+    }), { requireDurableLocal: Boolean(runId) }).then(() => {
+      session?.clear(runId);
+      setSavedCheckpoint(checkpointStore.read());
+    }).catch((err) => {
+      savedEndingRef.current = false;
       console.warn('handleEndingRevealComplete: failed to save result', err.message);
     });
 
@@ -442,6 +496,8 @@ export default function App() {
 
   /** エンディング表示後にプレイ状態を初期化してホームへ戻る。 */
   const handleReturnHome = () => {
+    setRunId(null);
+    setEndingMeter(null);
     setGenerationInput(null);
     setDesireAxes(null);
     setMilestoneIndex(0);
@@ -528,8 +584,10 @@ export default function App() {
           isCollapsePending={Boolean(collapseRoute)}
           showCheckup={showCheckup}
           additionalDeclarations={visibleAdditionalDeclarations}
-          onSkipCheckup={handleSkipCheckup}
-          onSubmitAdditionalDeclaration={handleAdditionalDeclaration}
+          onSkipCheckup={() => handleCheckup()}
+          onSubmitAdditionalDeclaration={handleCheckup}
+          checkpointStatus={checkpointStatus}
+          onRetryCheckpoint={() => setCheckpointAttempt((count) => count + 1)}
           report={milestoneReports[milestone.key]}
           isReportLoading={isMilestoneReportPending({
             isLoading: loadingMilestoneKey === milestone.key,
@@ -552,7 +610,7 @@ export default function App() {
             enableCollapseIntro
             endingType={endingType}
             figureDiagnosis={figureDiagnosis}
-            finalMeter={desireAxes ?? FALLBACK_FINAL_METER}
+            finalMeter={endingMeter ?? desireAxes ?? FALLBACK_FINAL_METER}
             headline={endingReport?.title ?? FALLBACK_ENDING_HEADLINE}
             onRevealComplete={handleEndingRevealComplete}
             onReturnHome={handleReturnHome}
@@ -579,8 +637,12 @@ export default function App() {
     default:
       screen = (
         <TitleScreen
+          onResume={savedCheckpoint ? handleResume : undefined}
           onOpenCodex={() => setStage(STAGES.CODEX)}
-          onStart={() => setStage(STAGES.DECLARATION)}
+          onStart={() => {
+            checkpointSession.current = checkpointStore.open();
+            setStage(STAGES.DECLARATION);
+          }}
           onOpenHistory={() => {
             setSelectedHistoryResult(null);
             setStage(STAGES.HISTORY);
@@ -598,6 +660,12 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  checkpointNotice: {
+    width: '100%', maxWidth: 520, padding: 12, marginBottom: 12,
+    borderWidth: 1, borderColor: '#b9985a', backgroundColor: '#27201a',
+  },
+  checkpointText: { color: '#f3eee4', fontSize: 14, lineHeight: 21 },
+  checkpointRetry: { alignSelf: 'flex-start', paddingVertical: 8, marginTop: 4 },
   stickyNavigationBar: {
     position: 'absolute',
     left: 0,

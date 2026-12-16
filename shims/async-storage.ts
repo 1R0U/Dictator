@@ -16,6 +16,13 @@ const AsyncStorage = {
     try { target?.setItem(key, value); } catch { /* use memory fallback */ }
     memory.set(key, value);
   },
+  async setDurableItem(key: string, value: string) {
+    // A checkpoint must not be discarded if history only reached memory.
+    const target = storage();
+    if (!target) throw new Error('Durable browser storage is unavailable');
+    target.setItem(key, value);
+    memory.set(key, value);
+  },
   async removeItem(key: string) {
     try { storage()?.removeItem(key); } catch { /* memory is still cleared */ }
     memory.set(key, null);
