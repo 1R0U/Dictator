@@ -45,6 +45,7 @@ function historyHarness() {
   const api = loadModule('../data/history.js', {
     '@react-native-async-storage/async-storage': {
       async getItem(key) { return store.get(key) ?? null; },
+      async getDurableItem(key) { return store.get(key) ?? null; },
       async setItem(key, value) { store.set(key, value); },
     },
     '../lib/supabase': { createHistoryClient: (token) => ({ from: () => queryFor(token) }), supabase: {
