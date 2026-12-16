@@ -18,7 +18,8 @@ const hasAxes = (axes) => hasNumbers(axes, DESIRE_KEYS, DESIRE_MIN, DESIRE_MAX);
 
 function validateReport(report) {
   return isRecord(report)
-    && ['headline', 'news', 'memo'].every((field) => isText(report[field], 16_000))
+    // Legacy checkpoints can still contain an unused memo.
+    && ['headline', 'news'].every((field) => isText(report[field], 16_000))
     && typeof report.isFallback === 'boolean'
     && hasNumbers(report.collapsePressure, NATION_STATE_KEYS, 0, 100)
     && inRange(report.collapseRisk, 0, 100)

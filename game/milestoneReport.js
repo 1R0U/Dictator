@@ -1,8 +1,3 @@
-const REPORT_SIDES = Object.freeze({
-  NEWS: 'news',
-  MEMO: 'memo',
-});
-
 const REPORT_STATUS = Object.freeze({
   LOADING: 'loading',
   FALLBACK: 'fallback',
@@ -11,17 +6,6 @@ const REPORT_STATUS = Object.freeze({
 
 const SPEECH_RATES = Object.freeze([1, 2]);
 const SPEECH_MODE_OFF = null;
-
-/**
- * 選択中の面に対応する本文を返す。
- *
- * @param {string} side 表示する面。
- * @param {{ news: string, memo: string }} report NEWS/MEMO本文。
- * @returns {string} 選択中の面に表示する本文。
- */
-function getReportContent(side, report) {
-  return side === REPORT_SIDES.MEMO ? report.memo : report.news;
-}
 
 /**
  * generateBeat呼び出しの状態から、節目共通コンポーネントが出す表示状態を決める。
@@ -65,11 +49,9 @@ function isMilestoneReportPending({ isLoading, showCheckup, report }) {
 }
 
 module.exports = {
-  REPORT_SIDES,
   REPORT_STATUS,
   SPEECH_RATES,
   SPEECH_MODE_OFF,
-  getReportContent,
   getReportStatus,
   getNextSpeechMode,
   isMilestoneReportPending,

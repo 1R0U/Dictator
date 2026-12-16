@@ -7,11 +7,10 @@ const within = (text, min, max) => {
   assert.ok(count >= min && count <= max, `${count} not in ${min}–${max}`);
 };
 
-test('the example news, memo and ending fit their requested size', () => {
+test('the example news and ending fit their requested size', () => {
   const firstBeat = FEW_SHOT_BEATS[0];
   within(firstBeat.headline, 15, 25);
   within(firstBeat.text, 100, 160);
-  within(firstBeat.memo, 60, 100);
   within(FEW_SHOT_ENDING.body, 180, 260);
   const sentences = FEW_SHOT_ENDING.body.match(/。/gu)?.length ?? 0;
   assert.ok(sentences >= 3 && sentences <= 5);

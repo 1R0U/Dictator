@@ -21,6 +21,8 @@ test('代替ニュースと国家状態が一致し、宣言ごとに異なる',
   assert.match(budget.news, /行政の支払いが先送り/);
   assert.equal(budget.stateDelta.treasury, -15);
   assert.notDeepEqual(library.stateDelta, budget.stateDelta);
+  assert.equal(Object.hasOwn(library, 'memo'), false);
+  assert.equal(Object.hasOwn(budget, 'memo'), false);
   assert.deepEqual(library, fallback('市民向けの図書館を増やす'));
 });
 
