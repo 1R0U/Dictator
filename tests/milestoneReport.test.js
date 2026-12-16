@@ -2,28 +2,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  REPORT_SIDES,
   REPORT_STATUS,
   SPEECH_RATES,
   SPEECH_MODE_OFF,
-  getReportContent,
   getReportStatus,
   getNextSpeechMode,
   isMilestoneReportPending,
 } = require('../game/milestoneReport');
 
-const report = {
-  news: '表向きのニュース',
-  memo: '裏側の側近メモ',
-};
-
-test('NEWS面ではgenerateBeatのnews本文を表示する', () => {
-  assert.equal(getReportContent(REPORT_SIDES.NEWS, report), report.news);
-});
-
-test('MEMO面ではgenerateBeatのmemo本文を表示する', () => {
-  assert.equal(getReportContent(REPORT_SIDES.MEMO, report), report.memo);
-});
+const report = { news: 'ニュース' };
 
 test('generateBeat呼び出し中はLOADING状態になる', () => {
   assert.equal(

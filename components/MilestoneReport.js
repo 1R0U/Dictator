@@ -6,10 +6,8 @@ import * as Speech from 'expo-speech';
 import PressableScale from './PressableScale';
 import { getCollapseWarning } from '../game/collapseWarning';
 import {
-  REPORT_SIDES,
   REPORT_STATUS,
   SPEECH_MODE_OFF,
-  getReportContent,
   getReportStatus,
   getNextSpeechMode,
 } from '../game/milestoneReport';
@@ -21,19 +19,13 @@ setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
 // Chromeはcancel()直後にspeak()すると発話が無音のまま失われることがあるため、一拍空けて再開する。
 const SPEECH_RESTART_DELAY_MS = 50;
 
-const NOTEBOOK_RING_COUNT = 12;
-const NOTEBOOK_RINGS = Array.from({ length: NOTEBOOK_RING_COUNT }, (_, i) => i);
-const NOTEBOOK_LINE_COUNT = 11;
-const NOTEBOOK_LINES = Array.from({ length: NOTEBOOK_LINE_COUNT }, (_, i) => i);
-
 /**
- * 節目ごとのニュース（表）と側近メモ（裏）を切り替えて表示する。
+ * 節目ごとのニュースと必要に応じた情勢警報を表示する。
  *
  * @param {Object} props
  * @param {string} props.milestoneLabel 節目の表示名。
  * @param {string} [props.headline] generateBeatが返したニュース見出し。
  * @param {string} props.news generateBeatが返したニュース本文。
- * @param {string} props.memo generateBeatが返した側近メモ本文。
  * @param {Object} [props.collapsePressure] 非公開の国家状態6指標。
  * @param {Function} [props.onPrevious] 前の節目へ戻る処理。
  * @param {string} [props.previousLabel] 戻るボタンのラベル。
@@ -48,7 +40,6 @@ export default function MilestoneReport({
   milestoneLabel,
   headline,
   news,
-  memo,
   collapsePressure,
   onPrevious,
   previousLabel = '前の節目へ戻る',
@@ -59,13 +50,7 @@ export default function MilestoneReport({
   isFallback = false,
   hideNavigation = false,
 }) {
-  const [activeSide, setActiveSide] = useState(REPORT_SIDES.NEWS);
-  const isNews = activeSide === REPORT_SIDES.NEWS;
   const collapseWarning = getCollapseWarning(collapsePressure);
-  const memoWithWarning = collapseWarning
-    ? `【側近より緊急報告】\n${collapseWarning.message}\n\n${memo}`
-    : memo;
-  const reportContent = getReportContent(activeSide, { news, memo: memoWithWarning });
   const status = getReportStatus({ isLoading, isFallback });
   const [speechMode, setSpeechMode] = useState(SPEECH_MODE_OFF);
   const speechRestartTimeoutRef = useRef(null);
@@ -90,14 +75,6 @@ export default function MilestoneReport({
       )
     : 0;
 
-  useEffect(() => {
-    setActiveSide(REPORT_SIDES.NEWS);
-  }, [milestoneLabel]);
-
-  useEffect(() => {
-    setScrollMetrics((current) => ({ ...current, scrollY: 0 }));
-  }, [activeSide]);
-
   const stopSpeaking = async () => {
     speechSessionRef.current += 1; // 発話中に途中で切り替えた場合、古い発話のコールバックが後から状態を上書きしないようにする
     if (speechRestartTimeoutRef.current) {
@@ -110,7 +87,8 @@ export default function MilestoneReport({
 
   useEffect(() => {
     stopSpeaking();
-  }, [activeSide, milestoneLabel]);
+    setScrollMetrics((current) => ({ ...current, scrollY: 0 }));
+  }, [milestoneLabel]);
 
   useEffect(() => () => stopSpeaking(), []);
 
@@ -121,7 +99,7 @@ export default function MilestoneReport({
     speechRestartTimeoutRef.current = setTimeout(() => {
       speechRestartTimeoutRef.current = null;
       if (speechSessionRef.current !== session) return; // 待機中にさらに切り替えられていたら発話しない
-      Speech.speak(reportContent, {
+      Speech.speak(news, {
         language: 'ja-JP',
         rate,
         onDone: () => {
@@ -163,102 +141,33 @@ export default function MilestoneReport({
               通信状況により、代替の速報を表示しています
             </Text>
           ) : null}
-          <View accessibilityRole="tablist" style={styles.tabs}>
-            <PressableScale
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isNews }}
-              glowColor="#d8c9aa"
-              onPress={() => setActiveSide(REPORT_SIDES.NEWS)}
-              style={({ pressed }) => [
-                styles.tab,
-                isNews && styles.activeNewsTab,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.tabText, isNews && styles.activeTabText]}>表・ニュース</Text>
-            </PressableScale>
-            <PressableScale
-              accessibilityRole="tab"
-              accessibilityState={{ selected: !isNews }}
-              glowColor="#7e2024"
-              onPress={() => setActiveSide(REPORT_SIDES.MEMO)}
-              style={({ pressed }) => [
-                styles.tab,
-                !isNews && styles.activeMemoTab,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.tabText, !isNews && styles.activeMemoTabText]}>
-                裏・側近メモ
-              </Text>
-            </PressableScale>
-          </View>
-
-          <View style={styles.speechControls}>
-            <PressableScale
-              accessibilityLabel={`読み上げ: ${speechLabel}。タップで切り替え`}
-              accessibilityRole="button"
-              glowColor="#d8c9aa"
-              onPress={handleCycleSpeech}
-              style={({ pressed }) => [styles.speechButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.speechButtonText}>
-                {speechMode === SPEECH_MODE_OFF ? '' : '▶ '}
-                {speechLabel}
-              </Text>
-            </PressableScale>
-          </View>
-
-          <View
-            accessibilityLiveRegion="polite"
-            style={[styles.report, isNews ? styles.newsReport : styles.memoReport]}
-          >
-            {!isNews ? (
-              <>
-                <View style={styles.notebookLines}>
-                  {NOTEBOOK_LINES.map((i) => (
-                    <View key={i} style={styles.notebookLine} />
-                  ))}
-                </View>
-                <View style={styles.notebookSpine} />
-                <View style={styles.notebookRings}>
-                  {NOTEBOOK_RINGS.map((i) => (
-                    <View key={i} style={styles.notebookRingItem}>
-                      <View style={styles.notebookRingCoil} />
-                      <View style={styles.notebookRingHole} />
-                    </View>
-                  ))}
-                </View>
-                <View style={styles.notebookRibbon}>
-                  <View style={styles.notebookRibbonNotch} />
-                </View>
-              </>
-            ) : null}
+          <View accessibilityLiveRegion="polite" style={styles.report}>
             <View style={styles.reportHeader}>
-              <Text style={[styles.badge, !isNews && styles.memoBadge]}>
-                {isNews ? 'DICTATOR TIMES' : 'CONFIDENTIAL'}
-              </Text>
+              <Text style={styles.badge}>DICTATOR TIMES</Text>
               <Text style={styles.milestone}>{milestoneLabel}</Text>
             </View>
-            <View style={[styles.headingRule, !isNews && styles.memoHeadingRule]} />
-            <View style={styles.headingRow}>
-              <Text style={[styles.headingOrnament, !isNews && styles.memoHeadingOrnament]}>
-                ◆
-              </Text>
-              <Text style={[styles.heading, !isNews && styles.memoHeading]}>
-                {isNews ? '国家からの最新報道' : '独裁者だけに届く側近メモ'}
-              </Text>
-              <Text style={[styles.headingOrnament, !isNews && styles.memoHeadingOrnament]}>
-                ◆
-              </Text>
+            <View style={styles.headingRule} />
+            <Text accessibilityRole="header" style={headline ? styles.heading : styles.headingFallback}>
+              {headline || '国家からの最新報道'}
+            </Text>
+            <View style={styles.speechControls}>
+              <PressableScale
+                accessibilityLabel={`読み上げ: ${speechLabel}。タップで切り替え`}
+                accessibilityRole="button"
+                glowColor="#d8c9aa"
+                onPress={handleCycleSpeech}
+                style={({ pressed }) => [styles.speechButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.speechButtonText}>
+                  {speechMode === SPEECH_MODE_OFF ? '' : '▶ '}
+                  {speechLabel}
+                </Text>
+              </PressableScale>
             </View>
-            {isNews && headline ? (
-              <Text style={styles.subheadline}>{headline}</Text>
-            ) : null}
             <View style={styles.rule} />
             <View style={styles.bodyScrollWrap}>
               <ScrollView
-                key={activeSide}
+                key={milestoneLabel}
                 nestedScrollEnabled
                 onContentSizeChange={(_width, height) => (
                   setScrollMetrics((current) => ({ ...current, contentHeight: height }))
@@ -276,22 +185,27 @@ export default function MilestoneReport({
                 style={styles.bodyScroll}
                 contentContainerStyle={styles.bodyScrollContent}
               >
-                <Text style={[styles.body, !isNews && styles.memoBody]}>{reportContent}</Text>
+                <Text style={styles.body}>{news}</Text>
               </ScrollView>
               {canScrollBody ? (
                 <View style={styles.scrollTrack}>
                   <View
                     style={[
                       styles.scrollThumb,
-                      !isNews && styles.memoScrollThumb,
+
                       { height: scrollThumbHeight, top: scrollThumbTop },
                     ]}
                   />
                 </View>
               ) : null}
             </View>
-            <Text style={styles.switchHint}>タブを押して表と裏を切り替え</Text>
           </View>
+          {collapseWarning ? (
+            <View accessibilityLiveRegion="polite" style={styles.warning}>
+              <Text style={styles.warningTitle}>情勢警報</Text>
+              <Text style={styles.warningBody}>{collapseWarning.message}</Text>
+            </View>
+          ) : null}
         </>
       )}
       {!hideNavigation ? (
@@ -382,38 +296,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 520,
   },
-  tabs: {
-    flexDirection: 'row',
-    marginBottom: 12,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: '#38353a',
-    backgroundColor: '#111114',
-  },
-  tab: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  activeNewsTab: {
-    backgroundColor: '#d8c9aa',
-  },
-  activeMemoTab: {
-    backgroundColor: '#7e2024',
-  },
-  tabText: {
-    color: '#8e8982',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  activeTabText: {
-    color: '#111114',
-  },
-  activeMemoTabText: {
-    color: '#f3eee4',
-  },
   pressed: {
     opacity: 0.7,
   },
@@ -449,123 +331,19 @@ const styles = StyleSheet.create({
   speechControls: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    gap: 18,
-    marginBottom: 10,
+    marginTop: 4,
   },
   speechButton: {
-    minHeight: 32,
-    paddingHorizontal: 4,
+    minHeight: 44,
+    paddingHorizontal: 6,
     justifyContent: 'center',
   },
-  speechButtonText: {
-    color: '#d8c9aa',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
+  speechButtonText: { color: '#5d302e', fontSize: 12, fontWeight: '800' },
   report: {
-    position: 'relative',
-    minHeight: 300,
-    padding: 24,
+    padding: 20,
     borderWidth: 1,
-  },
-  newsReport: {
     borderColor: '#b9985a',
     backgroundColor: '#eee6d6',
-  },
-  memoReport: {
-    paddingLeft: 42,
-    borderColor: '#7e2024',
-    backgroundColor: '#171316',
-    borderRadius: 6,
-    transform: [{ rotate: '-0.6deg' }],
-  },
-  notebookLines: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    overflow: 'hidden',
-    pointerEvents: 'none',
-  },
-  notebookLine: {
-    height: 1,
-    marginTop: 27,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  notebookSpine: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: 30,
-    backgroundColor: '#100c0d',
-    borderTopLeftRadius: 6,
-    borderBottomLeftRadius: 6,
-    pointerEvents: 'none',
-    borderRightWidth: 1,
-    borderRightColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  notebookRings: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    pointerEvents: 'none',
-  },
-  notebookRingItem: {
-    position: 'relative',
-    width: 30,
-    height: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notebookRingCoil: {
-    position: 'absolute',
-    left: -7,
-    top: 0,
-    width: 11,
-    height: 14,
-    borderWidth: 2,
-    borderRightWidth: 0,
-    borderColor: '#9a948a',
-    borderTopLeftRadius: 7,
-    borderBottomLeftRadius: 7,
-  },
-  notebookRingHole: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: '#0b0b0d',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.4)',
-  },
-  notebookRibbon: {
-    position: 'absolute',
-    top: -14,
-    right: 32,
-    width: 20,
-    height: 34,
-    backgroundColor: '#b9985a',
-    pointerEvents: 'none',
-  },
-  notebookRibbonNotch: {
-    position: 'absolute',
-    bottom: -8,
-    left: 0,
-    width: 0,
-    height: 0,
-    borderLeftWidth: 10,
-    borderRightWidth: 10,
-    borderTopWidth: 8,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    borderTopColor: '#171316',
   },
   reportHeader: {
     flexDirection: 'row',
@@ -579,9 +357,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 2,
   },
-  memoBadge: {
-    color: '#d98b8f',
-  },
   milestone: {
     color: '#625e58',
     fontSize: 11,
@@ -593,51 +368,24 @@ const styles = StyleSheet.create({
     backgroundColor: '#b9985a',
     opacity: 0.6,
   },
-  memoHeadingRule: {
-    backgroundColor: '#625e58',
-  },
-  headingRow: {
-    marginTop: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  headingOrnament: {
-    color: '#b9985a',
-    fontSize: 12,
-  },
-  memoHeadingOrnament: {
-    color: '#7e2024',
-  },
   heading: {
-    flexShrink: 1,
     color: '#171316',
-    fontSize: 25,
+    fontSize: 24,
     fontWeight: '900',
-    letterSpacing: 0.5,
     lineHeight: 32,
-    textAlign: 'center',
+    marginTop: 16,
   },
-  memoHeading: {
-    color: '#f3eee4',
-  },
-  subheadline: {
-    marginTop: 10,
-    paddingLeft: 10,
-    borderLeftWidth: 3,
-    borderLeftColor: '#7e2024',
-    color: '#3a2422',
-    fontSize: 16,
+  headingFallback: {
+    color: '#171316',
+    fontSize: 19,
     fontWeight: '800',
-    fontStyle: 'italic',
-    letterSpacing: 0.2,
-    lineHeight: 22,
+    lineHeight: 26,
+    marginTop: 16,
   },
   rule: {
     width: 48,
     height: 3,
-    marginVertical: 18,
+    marginBottom: 14,
     backgroundColor: '#7e2024',
   },
   bodyScrollWrap: {
@@ -667,24 +415,20 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
-  memoScrollThumb: {
-    backgroundColor: 'rgba(255, 255, 255, 0.35)',
-  },
   body: {
     color: '#302d29',
     fontSize: 16,
     lineHeight: 28,
   },
-  memoBody: {
-    color: '#d8c9aa',
+  warning: {
+    marginTop: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#7e2024',
+    backgroundColor: '#1c1315',
   },
-  switchHint: {
-    marginTop: 28,
-    color: '#77716a',
-    fontSize: 10,
-    letterSpacing: 1,
-    textAlign: 'center',
-  },
+  warningTitle: { color: '#efa6aa', fontSize: 12, fontWeight: '800' },
+  warningBody: { color: '#f3eee4', fontSize: 13, lineHeight: 20, marginTop: 4 },
   navigation: {
     marginTop: 16,
     flexDirection: 'row',

@@ -192,7 +192,6 @@ function DayGenerationScreen({
           isFallback={report?.isFallback ?? false}
           isLoading={isReportLoading}
           key={milestone.key}
-          memo={report?.memo ?? ''}
           milestoneLabel={milestone.label}
           news={report?.news ?? ''}
         />

@@ -67,6 +67,18 @@ function sharedStorage() {
   return { store, entries, blockWrites: (value) => { blocked = value; } };
 }
 
+test('旧メモの有無が混在しても、既存の進行を保存し直して再開できる', () => {
+  const { memo, ...newsOnly } = report;
+  const mixed = { ...snapshot, milestoneReports: { day1: report, week1: newsOnly, month1: newsOnly } };
+  const { store, entries } = sharedStorage();
+  entries.set(CHECKPOINT_KEY, JSON.stringify({ ...snapshot, version: 1 }));
+  const tab = store.open();
+  assert.equal(tab.snapshot.milestoneReports.day1.memo, memo);
+  assert.equal(tab.write(mixed), 'saved');
+  assert.deepEqual(store.open().snapshot, mixed);
+  assert.equal(Object.hasOwn(store.read().milestoneReports.week1, 'memo'), false);
+});
+
 test('破損した保存は新規プレイで置き換えられ、不正な新データは保存しない', () => {
   const { store, entries } = sharedStorage();
   entries.set(CHECKPOINT_KEY, 'broken');

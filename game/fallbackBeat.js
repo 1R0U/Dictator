@@ -51,7 +51,7 @@ function createContextualFallback({ allDeclarations, milestoneLabel, previousEve
       ...state,
       headline: `${milestoneLabel}、${collapseTemplate.label}で国家滅亡`,
       news: `【${milestoneLabel}】${continuity}${collapseTemplate.body}`,
-      memo: `側近メモ：それまでの宣言と出来事を経て、${collapseTemplate.label}は確定した。`,
+
     };
   }
 
@@ -60,7 +60,7 @@ function createContextualFallback({ allDeclarations, milestoneLabel, previousEve
       ...state,
       headline: `${milestoneLabel}、${effect.headline}`,
       news: `【${milestoneLabel}】${continuity}「${latestDeclaration}」の運用が進みました。${effect.outcome}`,
-      memo: `側近メモ：${effect.outcome}`,
+
     };
   }
 
@@ -68,7 +68,7 @@ function createContextualFallback({ allDeclarations, milestoneLabel, previousEve
     ...state,
     headline: `${milestoneLabel}、「${latestDeclaration}」の運用続く`,
     news: `【${milestoneLabel}】${continuity}「${latestDeclaration}」の運用が国の制度と暮らしへ広がり続けています。`,
-    memo: `側近メモ：${continuity || '布告直後から、'}「${latestDeclaration}」の解釈と実行をめぐる動きを引き続き監視している。`,
+
   };
 }
 
