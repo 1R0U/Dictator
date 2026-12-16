@@ -45,7 +45,7 @@ import {
 import { decideEnding } from './game/decideEnding';
 import { isMilestoneReportPending } from './game/milestoneReport';
 import { STAGES } from './game/navigation';
-import { getPreviousMilestoneEvents } from './game/storyContext';
+import { buildEndingStoryContext, getPreviousMilestoneEvents } from './game/storyContext';
 import { createHistoryResult } from './game/historyView';
 import { playSoundEffect } from './utils/sound';
 import {
@@ -439,6 +439,7 @@ export default function App() {
           declaration: generationInput.declaration,
           endingType: resolvedEndingType,
           meter,
+          storyContext: buildEndingStoryContext(MILESTONES, milestoneReports, milestoneIndex),
           previousDeclarations: getPreviousDeclarationTexts(additionalDeclarations),
           tone: generationInput.tone,
         }),
