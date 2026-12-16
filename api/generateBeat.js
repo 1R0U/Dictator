@@ -7,6 +7,7 @@ import { AXES } from '../data/axes';
 import { callClaudeApi } from './claudeClient';
 import { redactDesireDisclosure } from '../game/desireDisclosure';
 import { normalizeNationState, normalizeNationStateDelta } from '../game/nationState';
+import { createContextualFallback } from '../game/fallbackBeat';
 import {
   applyCatastrophicConsequences,
   getAssessmentStart,
@@ -143,7 +144,7 @@ export async function generateBeat({
     return parseBeat(text, fallback);
   } catch (err) {
     console.warn('generateBeat: fallback used', err.message);
-    return { ...fallback, isFallback: true };
+    return redactFallback(fallback);
   }
 }
 
@@ -153,36 +154,6 @@ function truncateContext(value) {
   return text.length > MAX_EVENT_TEXT_LENGTH
     ? `${text.slice(0, MAX_EVENT_TEXT_LENGTH)}…`
     : text;
-}
-
-/** API失敗時も宣言と直前の出来事を引き継ぐ表示文を作る。 */
-function createContextualFallback({ allDeclarations, milestoneLabel, previousEvents, collapseTemplate }) {
-  const latestDeclaration = allDeclarations.at(-1) || 'これまでの宣言';
-  const latestEvent = previousEvents.at(-1);
-  const previousNews = truncateContext(latestEvent?.news).slice(0, 90);
-  const continuity = previousNews
-    ? `前時点の「${previousNews}」という状況を受け、`
-    : '';
-  const stateFallback = {
-    stateDelta: normalizeNationStateDelta(),
-    collapseSignals: normalizeCollapseSignals(),
-  };
-
-  if (collapseTemplate) {
-    return {
-      ...stateFallback,
-      headline: `${milestoneLabel}、${collapseTemplate.label}で国家滅亡`,
-      news: `【${milestoneLabel}】${continuity}${collapseTemplate.body}`,
-      memo: `側近メモ：${latestDeclaration}という宣言を重ねた結果、${collapseTemplate.label}はもう止められない。国家の存続は不可能だ。`,
-    };
-  }
-
-  return {
-    ...stateFallback,
-    headline: `${milestoneLabel}、「${latestDeclaration}」の運用続く`,
-    news: `【${milestoneLabel}】${continuity}「${latestDeclaration}」の運用が国の制度と暮らしへ広がり続けています。`,
-    memo: `側近メモ：${continuity || '布告直後から、'}「${latestDeclaration}」の解釈と実行をめぐる動きを引き続き監視している。`,
-  };
 }
 
 /**
@@ -198,15 +169,7 @@ function parseBeat(text, fallback) {
   const memoIdx = text.indexOf(memoMarker);
 
   if (newsIdx === -1 || memoIdx === -1 || memoIdx < newsIdx) {
-    // マーカーが見つからない場合、全文をニュースとして扱う
-    return {
-      headline: redactDesireDisclosure(fallback.headline),
-      news: redactDesireDisclosure(text.trim() || fallback.news),
-      memo: redactDesireDisclosure(fallback.memo),
-      stateDelta: normalizeNationStateDelta(),
-      collapseSignals: normalizeCollapseSignals(),
-      isFallback: true,
-    };
+    return redactFallback(fallback);
   }
 
   const headline = headlineIdx !== -1 && headlineIdx < newsIdx
@@ -219,6 +182,7 @@ function parseBeat(text, fallback) {
   const memo = text
     .substring(memoIdx + memoMarker.length, memoEnd)
     .trim();
+  if (!news || !memo) return redactFallback(fallback);
   const assessment = parseNationStateAssessment(text);
   const { stateDelta, collapseSignals } = applyCatastrophicConsequences(
     news,
@@ -228,11 +192,20 @@ function parseBeat(text, fallback) {
 
   return {
     headline: redactDesireDisclosure(headline || fallback.headline),
-    news: redactDesireDisclosure(news || fallback.news),
-    memo: redactDesireDisclosure(memo || fallback.memo),
+    news: redactDesireDisclosure(news),
+    memo: redactDesireDisclosure(memo),
     stateDelta: normalizeNationStateDelta(stateDelta),
     collapseSignals: normalizeCollapseSignals(collapseSignals),
-    isFallback: !news || !memo,
+    isFallback: false,
+  };
+}
+
+function redactFallback(fallback) {
+  return {
+    ...fallback,
+    headline: redactDesireDisclosure(fallback.headline),
+    news: redactDesireDisclosure(fallback.news),
+    memo: redactDesireDisclosure(fallback.memo),
   };
 }
 
