@@ -110,7 +110,7 @@ export default function EndingReveal({
   enableCollapseIntro = false,
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const containFullscreenArtwork = Platform.OS === 'web' && windowWidth >= 720 && windowWidth > windowHeight;
+  const containFullscreenArtwork = Platform.OS === 'web' && (windowWidth >= 720 || windowWidth > windowHeight);
   const [phase, setPhase] = useState(PHASES.ENDING);
   const [isRevealComplete, setIsRevealComplete] = useState(false);
   const [isImageFullscreen, setIsImageFullscreen] = useState(false);

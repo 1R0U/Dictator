@@ -1,5 +1,7 @@
+const { toImageSource } = require('../game/imageAsset');
+
 function createVisual(image, imageLabel, number, englishLabel, aspectRatio) {
-  return Object.freeze({ image, imageLabel, kicker: `COLLAPSE ROUTE ${number} / ${englishLabel}`, number, aspectRatio });
+  return Object.freeze({ image: toImageSource(image), imageLabel, kicker: `COLLAPSE ROUTE ${number} / ${englishLabel}`, number, aspectRatio });
 }
 
 const COLLAPSE_VISUALS = Object.freeze({

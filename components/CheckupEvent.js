@@ -8,6 +8,7 @@ import {
   selectRandomIndex,
 } from '../game/checkup';
 import { playSoundEffect } from '../utils/sound';
+import { toImageSource } from '../game/imageAsset';
 
 const AIDE_PORTRAITS = [
   require('../assets/aide-presenting.png'),
@@ -154,7 +155,7 @@ export default function CheckupEvent({ milestoneLabel, onSkip, onSubmit }) {
           <Image
             accessible={false}
             resizeMode="contain"
-            source={aidePortrait}
+            source={toImageSource(aidePortrait)}
             style={styles.portraitImage}
           />
         </View>

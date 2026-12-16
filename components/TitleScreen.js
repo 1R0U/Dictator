@@ -1,3 +1,4 @@
+import { toImageSource } from '../game/imageAsset';
 import {
   ImageBackground,
   Platform,
@@ -11,7 +12,7 @@ import PressableScale from './PressableScale';
 import { useResponsiveLayout } from './ScreenContainer';
 import { playSoundEffect } from '../utils/sound';
 
-const HOME_BACKGROUND = require('../assets/home-background.png');
+const HOME_BACKGROUND = toImageSource(require('../assets/home-background.png'));
 
 /**
  * Renders a numbered title-screen action with visual press feedback.
@@ -61,8 +62,8 @@ function MenuButton({ index, label, onPress, secondary = false }) {
  * @returns {React.ReactElement} The illustrated title screen.
  */
 export default function TitleScreen({ onStart, onResume, onOpenHistory, onOpenCodex }) {
-  const { isCompactHeight: isCompact, width, height } = useResponsiveLayout();
-  const useWideWebArtwork = Platform.OS === 'web' && width >= 720;
+  const { isCompactHeight: isCompact, width, height, viewportWidth } = useResponsiveLayout();
+  const useWideWebArtwork = Platform.OS === 'web' && viewportWidth >= 720;
 
   return (
     <ImageBackground
