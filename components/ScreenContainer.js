@@ -9,8 +9,11 @@ const CONTAINER_BACKGROUND = '#0b0b0d';
  * どちらを使うかは画面ごとに判断する（幅に統一しない）。
  */
 export function useResponsiveLayout() {
-  const { width, height } = useWindowDimensions();
+  const { width: viewportWidth, height } = useWindowDimensions();
+  // Matches the frame limit in app/globals.css; components size to the game, not to desktop gutters.
+  const width = Platform.OS === 'web' ? Math.min(viewportWidth, 600) : viewportWidth;
   return {
+    viewportWidth,
     width,
     height,
     isCompactWidth: width < 600,

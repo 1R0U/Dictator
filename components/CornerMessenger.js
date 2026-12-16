@@ -1,3 +1,4 @@
+import { toImageSource } from '../game/imageAsset';
 import { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
@@ -40,7 +41,7 @@ export default function CornerMessenger({ compact, messages, characters = DEFAUL
       <Image
         accessible={false}
         resizeMode="contain"
-        source={character.image}
+        source={toImageSource(character.image)}
         style={[styles.image, compact && styles.compactImage]}
       />
     </View>
