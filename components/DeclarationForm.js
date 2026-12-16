@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -32,13 +32,15 @@ export default function DeclarationForm({ onBack, onSubmit }) {
   const [selectedTone, setSelectedTone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const submittingRef = useRef(false);
   const canSubmit = canStartDeclaration(declaration, selectedTone) && !isSubmitting;
 
   /**
    * 入力内容を整形して送信し、失敗時は再試行できる状態に戻す。
    */
   const handleSubmit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || submittingRef.current) return;
+    submittingRef.current = true;
 
     playSoundEffect('declare');
     setSubmitError('');
@@ -49,6 +51,7 @@ export default function DeclarationForm({ onBack, onSubmit }) {
     } catch {
       setSubmitError('宣言を送信できませんでした。時間をおいて、もう一度お試しください。');
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -67,6 +70,7 @@ export default function DeclarationForm({ onBack, onSubmit }) {
           disabled={isSubmitting}
           glowColor="#a9a39a"
           onPress={() => {
+            if (submittingRef.current) return;
             playSoundEffect('returnHome');
             onBack();
           }}

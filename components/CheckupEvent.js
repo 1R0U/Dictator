@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import PressableScale from './PressableScale';
@@ -32,6 +32,7 @@ export default function CheckupEvent({ milestoneLabel, onSkip, onSubmit }) {
   const [declaration, setDeclaration] = useState('');
   const [pendingAction, setPendingAction] = useState('');
   const [submitError, setSubmitError] = useState('');
+  const pendingRef = useRef(false);
   const isSubmitting = pendingAction !== '';
   const canSubmit = canSubmitAdditionalDeclaration(declaration) && !isSubmitting;
 
@@ -40,32 +41,28 @@ export default function CheckupEvent({ milestoneLabel, onSkip, onSubmit }) {
     playSoundEffect('invite');
   }, [milestoneLabel]);
 
-  /** 入力を整形して追加宣言を親画面へ渡す。 */
-  const handleSubmit = async () => {
-    if (!canSubmit) return;
-
-    playSoundEffect('declare');
+  /** Keep the input and return to idle if validation or report generation fails. */
+  const handleAction = async (action) => {
+    if (pendingRef.current || (action === 'declare' && !canSubmit)) return;
+    pendingRef.current = true;
     setSubmitError('');
-    setPendingAction('declare');
+    setPendingAction(action);
     try {
-      await onSubmit(declaration.trim());
-      setDeclaration('');
+      if (action === 'declare') {
+        playSoundEffect('declare');
+        const accepted = await onSubmit(declaration.trim());
+        if (accepted === false) {
+          setSubmitError('追加宣言として読み取れませんでした。実現したいことを宣言の形で書き直してください。');
+          return;
+        }
+        setDeclaration('');
+      } else {
+        await onSkip();
+      }
     } catch {
       setSubmitError('物語を更新できませんでした。もう一度お試しください。');
-      setPendingAction('');
-    }
-  };
-
-  /** 追加宣言なしで、これまでの宣言を使った物語生成へ進む。 */
-  const handleSkip = async () => {
-    if (isSubmitting) return;
-
-    setSubmitError('');
-    setPendingAction('skip');
-    try {
-      await onSkip();
-    } catch {
-      setSubmitError('物語を更新できませんでした。もう一度お試しください。');
+    } finally {
+      pendingRef.current = false;
       setPendingAction('');
     }
   };
@@ -106,7 +103,7 @@ export default function CheckupEvent({ milestoneLabel, onSkip, onSubmit }) {
               accessibilityRole="button"
               disabled={isSubmitting}
               glowColor="#8e8982"
-              onPress={handleSkip}
+              onPress={() => handleAction('skip')}
               style={({ pressed }) => [
                 styles.actionButton,
                 styles.skipButton,
@@ -128,7 +125,7 @@ export default function CheckupEvent({ milestoneLabel, onSkip, onSubmit }) {
               disabled={!canSubmit}
               flashy
               glowColor="#7e2024"
-              onPress={handleSubmit}
+              onPress={() => handleAction('declare')}
               style={({ pressed }) => [
                 styles.actionButton,
                 styles.declareButton,

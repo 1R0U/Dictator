@@ -29,6 +29,13 @@ function createAdditionalDeclaration(milestoneKey, declaration) {
   });
 }
 
+/** Validate before a checkup creates a report or mutates any game state. */
+async function prepareCheckupDeclaration(milestoneKey, declaration, mapDesire) {
+  const entry = createAdditionalDeclaration(milestoneKey, declaration);
+  const mapping = await mapDesire(entry.declaration);
+  return mapping.valid === false ? null : { declaration: entry, mapping };
+}
+
 /**
  * 指定された節目で未処理の検診を表示するか判定する。
  *
@@ -103,6 +110,7 @@ module.exports = {
   createAdditionalDeclaration,
   getPreviousDeclarationTexts,
   getVisibleAdditionalDeclarations,
+  prepareCheckupDeclaration,
   selectRandomIndex,
   shouldShowCheckup,
 };
